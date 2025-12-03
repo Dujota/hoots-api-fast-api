@@ -3,192 +3,369 @@
   <span class="subhead">Starting with Auth Boilerplate</span>
 </h1>
 
-**Learning objective:** By the end of this lesson, students will be able to bootstrap Flask applications with their JWT authentication starter code.
+**Learning objective:** By the end of this lesson, students will be able to bootstrap FastAPI applications with JWT authentication starter code and understand the FastAPI project structure including routers, models, serializers, and dependencies.
 
 ## Overview
 
-Take a moment to review some of the starter code included in the [Flask JWT Auth Template](https://git.generalassemb.ly/modular-curriculum-all-courses/flask-jwt-auth-template).
+Take a moment to review the starter code included in your FastAPI JWT Auth Template. This template provides a solid foundation for building secure APIs with:
 
-In this lesson, we'll expand upon this code by adding modularity to accommodate additional functionality beyond user authentication.
+- **JWT Authentication** - User sign-up and sign-in with token generation
+- **SQLAlchemy Models** - Object-relational mapping for database operations
+- **Pydantic Serializers** - Automatic request/response validation
+- **Dependency Injection** - Reusable authentication and database session management
+- **Environment Configuration** - Secure handling of secrets with python-dotenv
 
-## Modularizing our Flask application
+In this lesson, we'll explore this architecture and understand how to extend it for our Hoot application.
 
-Now that we're building a larger application with multiple resources and routes, let's start the process of modularizing our code by splitting off the authentication functionality into a separate file.
+## Understanding FastAPI's Architecture
 
-We'll leverage Flask's [blueprints pattern](https://flask.palletsprojects.com/en/2.3.x/blueprints/) and create a Blueprint for authentication routes.
+FastAPI uses a different architectural pattern than Flask. Instead of Flask's "Blueprints", FastAPI uses **Routers** to organize code. Let's compare:
 
-> 💡 Blueprints in Flask are a way to organize your application into smaller and more manageable components. They allow you to split your application into distinct modules, each with its own routes, templates, and static files. This makes it easier to maintain and scale your codebase, especially as your application grows. By using Blueprints, you can keep related functionality together and encapsulate routes and views in a clean and modular way.
-
-Let's create our `auth_blueprint.py` file.
-
-Run the following command in your terminal:
-
-```bash
-touch auth_blueprint.py
-```
-
-Add the following to `auth_blueprint.py`:
+### Flask Blueprint Pattern (Old Way)
 
 ```python
+# Flask uses Blueprints
 from flask import Blueprint
 
-authentication_blueprint = Blueprint('authentication_blueprint', __name__)
+auth_blueprint = Blueprint('auth', __name__)
+
+@auth_blueprint.route('/sign-up', methods=['POST'])
+def sign_up():
+    # ...
 ```
 
-This provides us with a new **blueprint object** called `authentication_blueprint`. This object can be used much like the existing `app` object in `app.py`.
-
-Remember, we use decorators to mount routes to our `app` object. This allows us to define what code should execute when specific URLs are accessed. For example, the decorator below tells Flask to map the root URL `/` to the function that follows it, which in this case is the `index` function:
+### FastAPI Router Pattern (New Way)
 
 ```python
-@app.route('/')
-def index():
-  return "Hello, world!"
+# FastAPI uses APIRouter
+from fastapi import APIRouter
+
+router = APIRouter()
+
+@router.post('/sign-up')
+def sign_up():
+    # ...
 ```
 
-Similarly, **blueprint objects** can be used to define routes in the same way.
+> 💡 **Key Difference**: FastAPI routers are more powerful! They support automatic validation, documentation generation, and dependency injection out of the box.
 
-Instead of using `@app.route` to define all routes in the application, we can utilize `@authentication_blueprint.route`. This allows us to keep authentication-related routes and logic encapsulated in a separate file.
+## The FastAPI Project Structure
 
-> 🏆 This organization helps maintain a clean code structure and makes it easier to manage and scale our application as it grows.
+Let's walk through each component of our starter template:
 
-To plug it into the main application, we need to **register** the blueprint.
+### 1. `main.py` - Application Entry Point
 
-To register the blueprint, first add the following import to `app.py`:
+This is where our FastAPI application is created and all routers are registered:
 
 ```python
-# Add to stack of imports
-from auth_blueprint import authentication_blueprint
+from fastapi import FastAPI
+from controllers.users import router as UsersRouter
+
+app = FastAPI()
+
+# Include routers (similar to registering Flask blueprints)
+app.include_router(UsersRouter, prefix="/api")
+
+@app.get('/')
+def home():
+    return 'Hello World!'
 ```
 
-Next, add the following line below the initialization of `app`:
+> 💡 The `/api` prefix means all routes in the UsersRouter will start with `/api`.
+
+### 2. `models/` - SQLAlchemy Database Models
+
+Models define our database schema. Let's look at the User model:
 
 ```python
-app = Flask(__name__)
-# New line:
-app.register_blueprint(authentication_blueprint)
+# models/user.py
+from sqlalchemy import Column, Integer, String
+from .base import BaseModel
+from passlib.context import CryptContext
+import jwt
+from config.environment import secret
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+class UserModel(BaseModel):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String, nullable=False, unique=True)
+    email = Column(String, nullable=False, unique=True)
+    password_hash = Column(String, nullable=True)
+
+    def set_password(self, password: str):
+        self.password_hash = pwd_context.hash(password)
+
+    def verify_password(self, password: str) -> bool:
+        return pwd_context.verify(password, self.password_hash)
+
+    def generate_token(self):
+        payload = {
+            "exp": datetime.now(timezone.utc) + timedelta(days=1),
+            "iat": datetime.now(timezone.utc),
+            "sub": self.id,
+        }
+        return jwt.encode(payload, secret, algorithm="HS256")
 ```
 
-> 🤯 With that, we have registered our blueprint, and any routes defined within `authentication_blueprint` will now be part of our Flask application.
+> 💡 **No Raw SQL!** SQLAlchemy handles all database operations for us. The model includes methods for password hashing and JWT token generation.
 
-## Refactoring `app.py`
+### 3. `serializers/` - Pydantic Schemas
 
-Now we need to move our existing auth routes out of `app.py` and into the new `auth_blueprint.py` (replacing all instances of `@app` with `@authentication_blueprint`).
-
-We'll begin by cleaning up `app.py`. Here we'll want to remove the `/sign-up`, `/sign-in`, `/users` and `user/<user_id>` routes and our `get_db_connection` function.
-
-Our `app.py` should look like the following:
+Serializers (schemas) define the shape of data for requests and responses:
 
 ```python
-from flask import Flask
+# serializers/user.py
+from pydantic import BaseModel, EmailStr
+from typing import Optional
+
+class UserSignUp(BaseModel):
+    username: str
+    email: EmailStr
+    password: str
+
+class UserSignIn(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserSchema(BaseModel):
+    id: int
+    username: str
+    email: EmailStr
+
+    class Config:
+        orm_mode = True  # Allows Pydantic to work with SQLAlchemy models
+```
+
+> 💡 **Automatic Validation**: Pydantic automatically validates incoming data! If someone sends invalid data, FastAPI returns a helpful error message.
+
+### 4. `controllers/` - Route Handlers
+
+Controllers contain our endpoint logic (like Express.js controllers):
+
+```python
+# controllers/users.py
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from database import get_db
+from models.user import UserModel
+from serializers.user import UserSignUp, UserSignIn
+
+router = APIRouter()
+
+@router.post("/users/signup")
+def sign_up(user: UserSignUp, db: Session = Depends(get_db)):
+    # Check if user already exists
+    existing_user = db.query(UserModel).filter(
+        UserModel.email == user.email
+    ).first()
+
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    # Create new user
+    new_user = UserModel(
+        username=user.username,
+        email=user.email
+    )
+    new_user.set_password(user.password)
+
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+
+    # Generate JWT token
+    token = new_user.generate_token()
+    return {"token": token}
+
+@router.post("/users/signin")
+def sign_in(credentials: UserSignIn, db: Session = Depends(get_db)):
+    # Find user
+    user = db.query(UserModel).filter(
+        UserModel.email == credentials.email
+    ).first()
+
+    if not user or not user.verify_password(credentials.password):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    # Generate JWT token
+    token = user.generate_token()
+    return {"token": token}
+```
+
+> 💡 **Dependency Injection**: `Depends(get_db)` automatically provides a database session to each route!
+
+### 5. `dependencies/` - Reusable Dependencies
+
+Dependencies are reusable pieces of logic. The most important is authentication:
+
+```python
+# dependencies/get_current_user.py
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy.orm import Session
+import jwt
+from config.environment import secret
+from database import get_db
+from models.user import UserModel
+
+security = HTTPBearer()
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
+):
+    token = credentials.credentials
+
+    try:
+        payload = jwt.decode(token, secret, algorithms=["HS256"])
+        user_id = payload.get("sub")
+
+        if user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid authentication credentials"
+            )
+
+        user = db.query(UserModel).filter(UserModel.id == user_id).first()
+
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User not found"
+            )
+
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has expired"
+        )
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token"
+        )
+```
+
+> 💡 **Use in Protected Routes**: Add `current_user: UserModel = Depends(get_current_user)` to any route that requires authentication!
+
+### 6. `database.py` - Database Connection
+
+Manages SQLAlchemy database sessions:
+
+```python
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from config.environment import db_URI
+
+engine = create_engine(db_URI)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+```
+
+### 7. `config/environment.py` - Configuration
+
+Loads environment variables securely:
+
+```python
+import os
 from dotenv import load_dotenv
-from auth_blueprint import authentication_blueprint
 
 load_dotenv()
 
-app = Flask(__name__)
-app.register_blueprint(authentication_blueprint)
-
-app.run()
+db_URI = os.getenv('DATABASE_URL')
+secret = os.getenv('JWT_SECRET')
 ```
 
-## Adding a database connection module
+## Testing the Auth Endpoints
 
-Next we'll want to include our `get_db_connection` function in its own module. This approach will make sense for our application, as many pieces of our app will want this function.
-
-First we'll create a `db_helpers.py` file.
-
-Run the following command in your terminal:
+Start your development server:
 
 ```bash
-touch db_helpers.py
+pipenv run uvicorn main:app --reload
 ```
 
-Add the following to `db_helpers.py`:
+### Using Swagger UI (Recommended!)
 
-```python
-import os
-import psycopg2
+1. Open your browser to `http://127.0.0.1:8000/docs`
+2. Find the `/api/users/signup` endpoint
+3. Click "Try it out"
+4. Enter test data:
+   ```json
+   {
+     "username": "testuser",
+     "email": "test@example.com",
+     "password": "securepassword123"
+   }
+   ```
+5. Click "Execute"
+6. You should receive a JWT token in the response!
 
-def get_db_connection():
-    connection = psycopg2.connect(
-        host='localhost',
-        database=os.getenv('POSTGRES_DATABASE'),
-        user=os.getenv('POSTGRES_USERNAME'),
-        password=os.getenv('POSTGRES_PASSWORD')
-    )
-    return connection
-```
+### Using Postman (Alternative)
 
-With the module built out, we should now be able to implement it in `auth_blueprint.py`.
+**Sign Up:**
+- Method: `POST`
+- URL: `http://127.0.0.1:8000/api/users/signup`
+- Body (JSON):
+  ```json
+  {
+    "username": "testuser",
+    "email": "test@example.com",
+    "password": "securepassword123"
+  }
+  ```
 
-## Building the `auth_blueprint.py` blueprint
+**Sign In:**
+- Method: `POST`
+- URL: `http://127.0.0.1:8000/api/users/signin`
+- Body (JSON):
+  ```json
+  {
+    "email": "test@example.com",
+    "password": "securepassword123"
+  }
+  ```
 
-Add the following imports to the top of `auth_blueprint.py`,:
+## Key Takeaways: Flask vs FastAPI
 
-```python
-import os
-import jwt
-import bcrypt
-import psycopg2, psycopg2.extras
-from flask import Blueprint, jsonify, request
-from db_helpers import get_db_connection
-```
+| Feature | Flask | FastAPI |
+|---------|-------|---------|
+| **Organization** | Blueprints | Routers (APIRouter) |
+| **Database** | Raw SQL with psycopg2 | SQLAlchemy ORM |
+| **Validation** | Manual | Automatic with Pydantic |
+| **Docs** | Manual setup | Automatic Swagger UI |
+| **Type Hints** | Optional | Central to framework |
+| **Dependency Injection** | Manual | Built-in with `Depends()` |
+| **Async Support** | Limited | Full support |
 
-> 💡 Notice the inclusion of our `get_db_connection`.
+## What's Next?
 
-In `auth_blueprint.py`, find the initialization of the `authentication_blueprint`. We'll add our routes directly below it.
+Now that you understand the authentication system, we'll extend this architecture to add:
+- **Hoot models** for blog posts
+- **Comment models** for post comments
+- **Relationships** between users, hoots, and comments
+- **Database migrations** with Alembic
+- **CRUD operations** for all resources
 
-Add the following to `auth_blueprint.py`:
+> 💡 The beauty of this architecture is that we can follow the same pattern for every new resource we add!
 
-```python
-authentication_blueprint = Blueprint('authentication_blueprint', __name__)
+## Summary
 
-# Routes here:
+You now understand:
+- ✅ FastAPI's router-based architecture
+- ✅ How models define database schema with SQLAlchemy
+- ✅ How Pydantic serializers validate data automatically
+- ✅ How dependency injection works with `Depends()`
+- ✅ How JWT authentication is implemented
+- ✅ How to test endpoints with Swagger UI
 
-@authentication_blueprint.route('/auth/sign-up', methods=['POST'])
-def sign_up():
-    try:
-        new_user_data = request.get_json()
-        connection = get_db_connection()
-        cursor = connection.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cursor.execute("SELECT * FROM users WHERE username = %s;", (new_user_data["username"],))
-        existing_user = cursor.fetchone()
-        if existing_user:
-            cursor.close()
-            return jsonify({"err": "Username already taken"}), 400
-        hashed_password = bcrypt.hashpw(bytes(new_user_data["password"], 'utf-8'), bcrypt.gensalt())
-        cursor.execute("INSERT INTO users (username, password) VALUES (%s, %s) RETURNING id, username", (new_user_data["username"], hashed_password.decode('utf-8')))
-        created_user = cursor.fetchone()
-        connection.commit()
-        connection.close()
-        payload = {"username": created_user["username"], "id": created_user["id"]}
-        token = jwt.encode({ "payload": payload }, os.getenv('JWT_SECRET'))
-        return jsonify({"token": token}), 201
-    except Exception as err:
-        return jsonify({"err": str(err)}), 401
-
-@authentication_blueprint.route('/auth/sign-in', methods=["POST"])
-def sign_in():
-    try:
-        sign_in_form_data = request.get_json()
-        connection = get_db_connection()
-        cursor = connection.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cursor.execute("SELECT * FROM users WHERE username = %s;", (sign_in_form_data["username"],))
-        existing_user = cursor.fetchone()
-        if existing_user is None:
-            return jsonify({"err": "Invalid credentials."}), 401
-        password_is_valid = bcrypt.checkpw(bytes(sign_in_form_data["password"], 'utf-8'), bytes(existing_user["password"], 'utf-8'))
-        if not password_is_valid:
-            return jsonify({"err": "Invalid credentials."}), 401
-        payload = {"username": existing_user["username"], "id": existing_user["id"]}
-        token = jwt.encode({ "payload": payload }, os.getenv('JWT_SECRET'))
-        return jsonify({"token": token}), 201
-    except Exception as err:
-        return jsonify({"err": err.message}), 500
-    finally:
-        connection.close()
-```
-
-You should now be able to test this out in Postman and receive valid responses when making requests to `http://127.0.0.1:5000/auth/sign-in` and `http://127.0.0.1:5000/auth/sign-up`.
-
-> 💡 You might have some errors to work through after this much refactoring, so keep at it until your Postman requests are error-free, and we'll see you in the next step.
+In the next lesson, we'll set up our database models for Hoots and Comments, then use Alembic to create database migrations!

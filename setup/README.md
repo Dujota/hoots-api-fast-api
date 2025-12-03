@@ -5,41 +5,37 @@
 
 ## Setup
 
-Open your Terminal application and navigate to your `~/code/ga/lectures` directory:
+Open your Terminal application and navigate to your projects directory:
 
 ```bash
-cd ~/code/ga/lectures
+cd ~/code/projects
 ```
 
 ## Cloning the auth boilerplate
 
-This lecture uses the [Flask JWT Auth Template](https://git.generalassemb.ly/modular-curriculum-all-courses/flask-jwt-auth-template.git) as starter code. The template includes code to authenticate users with JWT tokens.
+This lesson uses a FastAPI JWT Auth Template as starter code. The template includes code to authenticate users with JWT tokens, SQLAlchemy for database operations, and Pydantic for data validation.
 
-Navigate to the [Flask JWT Auth Template](https://git.generalassemb.ly/modular-curriculum-all-courses/flask-jwt-auth-template.git) and clone the repository to your machine:
-
-```bash
-git clone https://git.generalassemb.ly/modular-curriculum-all-courses/flask-jwt-auth-template.git
-```
-
-Once we have the repository on our machines, we can change the name of the directory to `flask-api-hoot-back-end`:
+Clone the FastAPI auth template repository to your machine:
 
 ```bash
-mv flask-jwt-auth-template flask-api-hoot-back-end
+git clone <fastapi-auth-template-url> fastapi-hoot-back-end
 ```
 
-Next, `cd` into your renamed directory:
+> 💡 Replace `<fastapi-auth-template-url>` with the actual repository URL provided by your instructor.
+
+Next, `cd` into your project directory:
 
 ```bash
-cd flask-api-hoot-back-end
+cd fastapi-hoot-back-end
 ```
 
-Finally, remove the existing `.git` information from this template:
+Remove the existing `.git` information from this template:
 
 ```bash
 rm -rf .git
 ```
 
-> 💡 Removing the `.git` info is important as this is just a starter template provided by GA. You do not need the existing git history for this project.
+> 💡 Removing the `.git` info is important as this is just a starter template. You do not need the existing git history for this project.
 
 Open the project's folder in your code editor:
 
@@ -57,12 +53,12 @@ git add .
 git commit -m "Initial commit"
 ```
 
-Make a new repository on [GitHub](https://github.com/) named `flask-api-hoot-back-end`.
+Make a new repository on [GitHub](https://github.com/) named `fastapi-hoot-back-end`.
 
 Link your local project to your remote GitHub repo:
 
 ```bash
-git remote add origin https://github.com/<github-username>/flask-api-hoot-back-end.git
+git remote add origin https://github.com/<github-username>/fastapi-hoot-back-end.git
 git push origin main
 ```
 
@@ -76,6 +72,8 @@ Next, you will want to install all of the packages listed in the `Pipfile`:
 pipenv install
 ```
 
+This will install FastAPI, Uvicorn, SQLAlchemy, Alembic, Pydantic, python-jose (for JWT), passlib (for password hashing), python-dotenv, and psycopg2.
+
 Activate the virtual environment:
 
 ```bash
@@ -84,43 +82,79 @@ pipenv shell
 
 ## Create your `.env`
 
-Run the following command in your terminal:
+FastAPI uses environment variables for configuration. Create a `.env` file in the root of your project:
 
 ```bash
 touch .env
 ```
 
-Add the following secret keys to your `.env` file:
+Add the following environment variables to your `.env` file:
 
 ```
-JWT_SECRET=<your-personal-secret-string>
-POSTGRES_USERNAME=<your-username>
-POSTGRES_PASSWORD=<your-password>
-POSTGRES_DATABASE="flask_hoot"
+JWT_SECRET=your-super-secret-jwt-key-change-this
+DATABASE_URL=postgresql://your-username@localhost:5432/hoot_db
 ```
 
-> 💡 Notice the `POSTGRES_DATABASE` variable included here.
+> 💡 The `.env` file should be added to `.gitignore` to keep sensitive data secure. The template should already have this configured.
+
+> 🔐 **Security Note**: Never commit your `.env` file to version control! Always use strong, unique secrets for production.
+
+## Understanding the Project Structure
+
+Before running the application, let's familiarize ourselves with the FastAPI project structure:
+
+```
+fastapi-hoot-back-end/
+├── config/
+│   └── environment.py     # Environment configuration and settings
+├── controllers/           # Route handlers (like Express controllers)
+│   └── users.py          # User authentication routes
+├── models/               # SQLAlchemy database models
+│   ├── base.py          # Base model class
+│   └── user.py          # User model
+├── serializers/          # Pydantic schemas for request/response validation
+│   └── user.py          # User schemas
+├── dependencies/         # Reusable dependencies (auth, db sessions)
+│   └── get_current_user.py
+├── database.py          # Database connection and session management
+├── main.py              # Application entry point
+├── .env                 # Environment variables (not tracked in git)
+├── .gitignore
+└── Pipfile              # Python dependencies
+```
 
 ## Run the application
 
-Add the following route to `app.py`:
-
-```python
-# Index route:
-@app.route('/')
-def index():
-  return "Hello, world!"
-```
-
-Start the application with the following command:
+FastAPI applications use Uvicorn as the ASGI server. Start the development server with hot reload:
 
 ```bash
-python app.py
+pipenv run uvicorn main:app --reload
 ```
 
-In your browser, send a `GET` request to `http://127.0.0.1:5000/` to hit the index route.
+You should see output similar to:
 
-To deactivate the virtual environment when you're done, simply type:
+```
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process
+INFO:     Started server process
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+```
+
+Open your browser and navigate to `http://127.0.0.1:8000/` to see the welcome message.
+
+## FastAPI's Interactive Documentation
+
+One of FastAPI's best features is automatic API documentation! Open your browser and visit:
+
+- **Swagger UI**: `http://127.0.0.1:8000/docs`
+- **ReDoc**: `http://127.0.0.1:8000/redoc`
+
+These interactive docs are automatically generated from your code and allow you to test endpoints directly in the browser!
+
+> 💡 The `--reload` flag enables hot reload during development, automatically restarting the server when you make code changes.
+
+To deactivate the virtual environment when you're done:
 
 ```bash
 exit
@@ -128,11 +162,9 @@ exit
 
 ## Creating the SQL Database for this project
 
-Let's take a moment to setup our initial database.
+Let's create our PostgreSQL database for the Hoot application.
 
-We'll need to execute SQL commands to create a `flask_hoot` database and `users` table.
-
-Activate the `psql` shell with the following command:
+Activate the `psql` shell:
 
 ```bash
 psql
@@ -141,38 +173,49 @@ psql
 Create the database:
 
 ```sql
-CREATE DATABASE flask_hoot;
+CREATE DATABASE hoot_db;
 ```
 
-Connect to the database:
+Exit the `psql` shell:
 
 ```sql
-\c flask_hoot
+\q
 ```
 
-And add the `users` table:
+> 😎 You can also use `\q` or `Ctrl+D` to exit psql.
 
-```sql
-CREATE TABLE users (
-    id SERIAL PRIMARY KEY,
-    username VARCHAR(50) NOT NULL,
-    password VARCHAR(255) NOT NULL
-);
-```
+## Database Connection with SQLAlchemy
 
-> 😎 Remember, you can exit the `psql` shell by running `\q` in your terminal.
+Unlike Flask which uses raw SQL queries with psycopg2, FastAPI typically uses an ORM (Object-Relational Mapper) like SQLAlchemy. The auth template already has this configured!
 
-Next, we'll modify the connection code in `app.py` to connect to the `flask_hoot` database. We can accomplish this with the use of our `POSTGRES_DATABASE` environment variable.
-
-Update `app.py` with the following:
+The database connection is managed in `database.py`:
 
 ```python
-def get_db_connection():
-    connection = psycopg2.connect(
-        host='localhost',
-        database=os.getenv('POSTGRES_DATABASE'),
-        user=os.getenv('POSTGRES_USERNAME'),
-        password=os.getenv('POSTGRES_PASSWORD')
-    )
-    return connection
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from config.environment import db_URI
+
+engine = create_engine(db_URI)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
 ```
+
+And the database URL is loaded from the `.env` file in `config/environment.py`:
+
+```python
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+db_URI = os.getenv('DATABASE_URL')
+secret = os.getenv('JWT_SECRET')
+```
+
+> 💡 **Note**: We don't manually create tables! SQLAlchemy models will define our database schema, and Alembic will handle migrations. We'll cover this in the next lessons.

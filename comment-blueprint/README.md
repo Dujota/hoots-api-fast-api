@@ -1,52 +1,87 @@
 <h1>
   <span class="headline">Hoot Back-End</span>
-  <span class="subhead">Comment Blueprint</span>
+  <span class="subhead">Comment Router</span>
 </h1>
 
-**Learning objective:** By the end of this lesson, students will be able to implement full RESTful routes with related data in Flask
+**Learning objective:** By the end of this lesson, students will be able to create a router for comment resources following the same MVC pattern as hoots.
 
-## Comments Blueprint
+## Create Comment Schemas
 
-Keeping with the modular approach to our application, let's create a new blue print to store routes related to comments.
-
-> 💡 This will be structured much like our previous blueprints.
-
-Run the following command in your terminal:
+Create `serializers/comment.py`:
 
 ```bash
-touch comments_blueprint.py
+touch serializers/comment.py
 ```
 
-Add the following to `comments_blueprint.py`
+Add:
 
 ```python
-from flask import Blueprint, jsonify, request, g
-from db_helpers import get_db_connection
-import psycopg2.extras
-from auth_middleware import token_required
+from pydantic import BaseModel, Field
+from typing import Optional
+from datetime import datetime
+from .user import UserSchema
 
-comments_blueprint = Blueprint('comments_blueprint', __name__)
+class CommentCreate(BaseModel):
+    """Schema for creating a comment"""
+    text: str = Field(..., min_length=1, description="Comment text")
+    
+    class Config:
+        schema_extra = {
+            "example": {
+                "text": "Great post! Very informative."
+            }
+        }
 
-# Routes here
+class CommentUpdate(BaseModel):
+    """Schema for updating a comment"""
+    text: str = Field(..., min_length=1)
+
+class CommentSchema(BaseModel):
+    """Schema for returning comment data"""
+    id: int
+    text: str
+    created_at: datetime
+    user: UserSchema
+    
+    class Config:
+        orm_mode = True
 ```
 
-> 💡 Note the import of `token_required` for protected routes, such as creating a comment or editing/deleting one's own comments.
+## Create Comments Router
 
-Add the following import to `app.py`:
+Create `controllers/comments.py`:
+
+```bash
+touch controllers/comments.py
+```
+
+Add:
 
 ```python
-# add to list of imports
-from auth_blueprint import authentication_blueprint
-from hoots_blueprint import hoots_blueprint
-# New import:
-from comments_blueprint import comments_blueprint
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from typing import List
+
+from models.comment import CommentModel
+from models.hoot import HootModel
+from models.user import UserModel
+from serializers.comment import CommentCreate, CommentUpdate, CommentSchema
+from database import get_db
+from dependencies.get_current_user import get_current_user
+
+router = APIRouter()
+
+# Routes will be added in next lessons
 ```
 
-And register the new blueprint:
+## Register Router in main.py
+
+Update `main.py`:
 
 ```python
-app.register_blueprint(hoots_blueprint)
-app.register_blueprint(authentication_blueprint)
-# Register new blueprint:
-app.register_blueprint(comments_blueprint)
+from controllers.comments import router as CommentsRouter
+
+app.include_router(CommentsRouter, prefix="/api", tags=["Comments"])
 ```
+
+Ready for comment CRUD operations!
